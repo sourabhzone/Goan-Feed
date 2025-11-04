@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Goan News Timeline</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Chatbot Icon (Existing) -->
+   <!---- <div id="chatIcon" class="chat-icon">
+      <div>
+          <img src="12094106_leonardo_dicaprio_avatar_person_icon.png" alt="AI Chatbot Icon" width="30" height="30">
+      </div>
+    </div> -->
+
+    <!-- Chatbot Container (Now Gemini-Powered) -->
+    <div id="chatbot" class="chatbot-container hidden">
+      <div class="chatbot-header">
+        <span>✨ AI Travel Assistant (Gemini)</span>
+        <button id="toggleChat">×</button>
+      </div>
+      <div id="chatMessages" class="chat-messages"></div>
+      <form id="chatForm" class="chat-form">
+        <input type="text" id="chatInput" class="chat-input" placeholder="Ask about Goa's weather, places to visit, or latest news..." required>
+        <button type="submit" class="chat-submit">Send</button>
+      </form>
+    </div>
+
+    <!-- Menu Toggle Button -->
+    <button id="menuToggle" class="menu-toggle">☰ Menu</button>
+
+    <!-- Side Menu (Filters) -->
+    <div class="side-menu" id="sideMenu">
+      <h3>Filters</h3>
+      <div class="filter-section">
+        <h4>Location</h4>
+        <select id="locationFilter" aria-label="Filter news by location">
+          <option value="">All Locations</option>
+        </select>
+      </div>
+      <div class="filter-section">
+        <h4 id="refreshIntervalLabel">Refresh Interval</h4>
+        <select id="refreshInterval" aria-labelledby="refreshIntervalLabel">
+          <option value="1">1 minute</option>
+          <option value="5" selected>5 minutes</option>
+          <option value="10">10 minutes</option>
+          <option value="30">30 minutes</option>
+        </select>
+      </div>
+      <!-- Add a filter for Source -->
+      <div class="filter-section">
+        <h4 id="sourceFilterLabel">Source</h4>
+        <select id="sourceFilter" aria-labelledby="sourceFilterLabel" aria-label="Filter news by source" title="Filter news by source">
+            <option value="">All Sources</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+      <div class="header">
+        <h1 class="title">Goan News Timeline</h1>
+        <p class="description">Stay updated with the latest news from Goa</p>
+        <button id="refreshButton" class="refresh-button">🔄 Refresh Now</button>
+      </div>
+
+      <!-- NEWS CONTAINER -->
+      <div id="news-timeline" class="news-timeline">
+        <p class="loading-message">Initializing app...</p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- AI Summary Modal -->
+  <div id="summaryModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>✨ AI News Analyst Summary</h2>
+        <button class="modal-close" id="closeSummaryModal">×</button>
+      </div>
+      <p id="modalArticleTitle" class="modal-article-title"></p>
+      <div id="modalSummaryText" class="modal-summary-text"></div>
+      <div id="modalLoading" class="modal-loading-text hidden">
+          <div class="spinner"></div>
+          Generating summary...
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./script.js"></script>
+</body>
+</html>
+
