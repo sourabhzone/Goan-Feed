@@ -23,7 +23,7 @@ const app = express();
 // Configure CORS properly
 app.use(cors({
   origin: '*',
-  methods: ['GET'],
+  methods: ['GET', 'POST'],
   allowedHeaders: ['Content-Type']
 }));
 // optional: serve static files if you want this server to serve the frontend
@@ -77,6 +77,45 @@ app.get('/api/news', async (req, res) => {
       error: 'Failed to fetch feeds',
       message: process.env.NODE_ENV === 'development' ? err.message : undefined 
     });
+  }
+});
+
+// --- Gemini proxy: keeps GEMINI_API_KEY on the server ---
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+app.post('/api/gemini', express.json({ limit: '200kb' }), async (req, res) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'GEMINI_API_KEY is not set on the server' });
+  }
+
+  const { contents, systemInstruction, tools } = req.body || {};
+  if (!Array.isArray(contents) || contents.length === 0) {
+    return res.status(400).json({ error: 'contents is required' });
+  }
+
+  // Only forward the fields the frontend uses.
+  const payload = { contents: contents.slice(-30) };
+  if (systemInstruction) payload.systemInstruction = systemInstruction;
+  if (Array.isArray(tools)) {
+    payload.tools = tools.filter(t => t && typeof t === 'object' && 'google_search' in t);
+  }
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
+    const upstream = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(payload)
+    });
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      console.error('Gemini error:', upstream.status, data?.error?.message);
+    }
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    console.error('Gemini proxy error:', err);
+    res.status(502).json({ error: 'Failed to reach Gemini' });
   }
 });
 

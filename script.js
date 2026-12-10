@@ -1,5 +1,4 @@
 // --- REQUIRED CONSTANTS ---
-const API_KEY = "AIzaSyAoD7aoVTNA9OaHuH2yOsW_8xS5qyaRvmA"; // MANDATORY: Canvas will automatically populate this for the Gemini API call.
 
 const RSS_FEEDS = {
   "Herald Goa": "https://heraldgoa.in/feed/",
@@ -25,7 +24,9 @@ const state = {
   chatHistory: [{ role: "model", parts: [{ text: "Hello! I'm your Gemini-powered AI Travel Assistant for Goa. Ask me anything about local news, weather, or places to visit!" }] }]
 };
 
-const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent";
+// Gemini requests go through server.js (/api/gemini) so the API key never reaches the browser.
+const API_BASE = location.protocol === 'file:' ? 'http://localhost:3000' : '';
+const GEMINI_PROXY_URL = `${API_BASE}/api/gemini`;
 
 
 // --- GEMINI API UTILITIES ---
@@ -37,7 +38,7 @@ const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/
  * @returns {Promise<Object>} The parsed JSON response from the API.
  */
 async function callGeminiApi(payload, retries = 0) {
-    const url = `${GEMINI_API_URL}?key=${API_KEY}`;
+    const url = GEMINI_PROXY_URL;
     const maxRetries = 5;
 
     try {
@@ -55,13 +56,15 @@ async function callGeminiApi(payload, retries = 0) {
         }
 
         if (!response.ok) {
-            throw new Error(`API call failed with status: ${response.status}`);
+            const err = new Error(`API call failed with status: ${response.status}`);
+            err.noRetry = response.status >= 400 && response.status < 500;
+            throw err;
         }
 
         return response.json();
 
     } catch (error) {
-        if (retries < maxRetries) {
+        if (retries < maxRetries && !error.noRetry) {
              const delay = Math.pow(2, retries) * 1000 + Math.random() * 1000;
              await new Promise(resolve => setTimeout(resolve, delay));
              return callGeminiApi(payload, retries + 1);
@@ -250,9 +253,7 @@ async function fetchNews() {
   try {
     // Same origin when served by server.js; fall back to localhost:3000
     // when index.html is opened directly from disk.
-    const apiUrl = location.protocol === 'file:'
-      ? 'http://localhost:3000/api/news'
-      : '/api/news';
+    const apiUrl = `${API_BASE}/api/news`;
     const res = await fetch(apiUrl);
     if (!res.ok) throw new Error(`API error ${res.status}`);
     const items = await res.json();
