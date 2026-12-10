@@ -23,12 +23,37 @@ const MAX_AGE_DAYS = 14;   // drop stories older than this
 const PER_TOWN = 20;       // max Google News stories kept per town per run
 const MAX_ITEMS = 1000;    // cap on news.json size
 const CONCURRENCY = 4;
+const REQUEST_TIMEOUT_MS = 20000;   // hard limit per feed, including a slow body
+const TOTAL_BUDGET_MS = 4 * 60000;  // stop starting new feeds after this
 
-const parser = new Parser({
-  timeout: 20000,
-  headers: { 'User-Agent': 'Mozilla/5.0 (compatible; GoanFeed/2.0; +https://github.com/sourabhzone/Goan-Feed)' },
-  customFields: { item: [['source', 'source']] }
-});
+const parser = new Parser({ customFields: { item: [['source', 'source']] } });
+
+// Download with a hard deadline (rss-parser's own timeout only covers idle sockets,
+// so a slow server could hang the whole job), then parse the text.
+async function getFeed(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(`timed out after ${REQUEST_TIMEOUT_MS / 1000}s`)), REQUEST_TIMEOUT_MS);
+  try {
+    return await download(url, ctrl.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function download(url, signal) {
+  const res = await fetch(url, {
+    signal,
+    redirect: 'follow',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 GoanFeed/2.0',
+      Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8'
+    }
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(text.slice(0, 2000))) throw new Error('not an RSS feed');
+  return parser.parseString(text);
+}
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 function clean(text, max = 400) {
@@ -56,10 +81,11 @@ const toISO = (d) => {
 };
 
 async function pool(tasks, n) {
-  const results = new Array(tasks.length);
+  const results = new Array(tasks.length).fill([]);
+  const started = Date.now();
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => {
-    while (i < tasks.length) {
+    while (i < tasks.length && Date.now() - started < TOTAL_BUDGET_MS) {
       const idx = i++;
       results[idx] = await tasks[idx]();
     }
@@ -68,7 +94,7 @@ async function pool(tasks, n) {
 }
 
 async function fetchOutlet(source, url) {
-  const feed = await parser.parseURL(url);
+  const feed = await getFeed(url);
   return (feed.items || []).map((item) => {
     const title = clean(item.title, 300);
     const summary = clean(item.contentSnippet || item.description);
@@ -86,7 +112,7 @@ async function fetchOutlet(source, url) {
 async function fetchTown(town) {
   const q = `"${town.name}" Goa when:7d`;
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
-  const feed = await parser.parseURL(url);
+  const feed = await getFeed(url);
   return (feed.items || []).slice(0, PER_TOWN).map((item) => {
     let title = clean(item.title, 300);
     let source = typeof item.source === 'string' ? item.source : item.source?._ || '';
@@ -154,7 +180,7 @@ async function fetchTown(town) {
 
   fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), items }) + '\n');
   console.log(`Wrote ${items.length} stories (${fresh.length} fetched this run).`);
-})().catch((e) => {
+})().then(() => process.exit(0)).catch((e) => {
   console.error(e);
   process.exit(1);
 });

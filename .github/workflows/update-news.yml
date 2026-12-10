@@ -18,13 +18,15 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: node scripts/fetch-news.js
+        timeout-minutes: 6
       - name: Commit news.json if changed
         run: |
           git config user.name "github-actions[bot]"
@@ -34,6 +36,6 @@ jobs:
             echo "No changes"
           else
             git commit -m "Update news.json"
-            git pull --rebase origin main
+            git pull --rebase --autostash origin main
             git push
           fi
