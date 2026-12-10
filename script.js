@@ -458,12 +458,15 @@ document.addEventListener('DOMContentLoaded', () => {
   if (chatIcon && chatbot) {
     chatIcon.addEventListener('click', () => {
       chatbot.classList.remove('hidden');
+      chatIcon.classList.add('hidden');
+      document.getElementById('chatInput')?.focus();
     });
   }
 
   if (toggleChat && chatbot) {
     toggleChat.addEventListener('click', () => {
       chatbot.classList.add('hidden');
+      chatIcon?.classList.remove('hidden');
     });
   }
   

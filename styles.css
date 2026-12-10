@@ -480,3 +480,23 @@ body {
 }
 
 }
+
+/* Floating chat button */
+.chat-icon {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: none;
+    background-color: var(--primary-color);
+    color: #fff;
+    font-size: 26px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    z-index: 1999;
+    transition: transform 0.15s, background-color 0.2s;
+}
+.chat-icon:hover { transform: scale(1.06); background-color: #303f9f; }
+.chat-icon:focus-visible { outline: 3px solid var(--accent-color); outline-offset: 2px; }
