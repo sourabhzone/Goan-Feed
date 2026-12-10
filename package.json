@@ -1,15 +1,13 @@
 {
   "name": "goan-feed",
-  "version": "1.0.0",
-  "description": "Goan News Timeline - aggregates Goa news RSS feeds",
-  "main": "server.js",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Location-aware Goa news web app",
   "scripts": {
-    "start": "node server.js",
-    "fetch-news": "node scripts/fetch-news.js"
+    "fetch-news": "node scripts/fetch-news.js",
+    "start": "node scripts/dev-server.js"
   },
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.21.2",
     "rss-parser": "^3.13.0"
   },
   "engines": {

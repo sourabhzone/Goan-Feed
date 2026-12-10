@@ -1,51 +1,160 @@
-// Fetches the Goa RSS feeds and writes news.json for static hosting (GitHub Pages).
-// Run by .github/workflows/update-news.yml on a schedule, or locally: npm run fetch-news
+// Collects Goa news and writes news.json, tagging each story with the towns it mentions.
+// Runs on a schedule in .github/workflows/update-news.yml, or locally: npm run fetch-news
+//
+// Sources:
+//  1. Goa news outlets' own RSS feeds (whole-state news, tagged by town mentions)
+//  2. A Google News search per town, so smaller towns still get coverage
 const fs = require('fs');
 const path = require('path');
 const Parser = require('rss-parser');
 
-const RSS_FEEDS = {
-  "Herald Goa": "https://heraldgoa.in/feed/",
-  "The Navhind Times": "https://navhindtimes.in/feed/",
-  "Gomantak Times": "https://www.gomantaktimes.com/feed/",
-  "O Herald O": "https://oheraldo.in/feed/"
+const ROOT = path.join(__dirname, '..');
+const OUT = path.join(ROOT, 'news.json');
+const TOWNS = require('../towns.json');
+
+const OUTLET_FEEDS = {
+  'Herald Goa': 'https://heraldgoa.in/feed/',
+  'The Navhind Times': 'https://navhindtimes.in/feed/',
+  'Gomantak Times': 'https://www.gomantaktimes.com/feed/',
+  'O Herald O': 'https://oheraldo.in/feed/'
 };
+
+const MAX_AGE_DAYS = 14;   // drop stories older than this
+const PER_TOWN = 20;       // max Google News stories kept per town per run
+const MAX_ITEMS = 1000;    // cap on news.json size
+const CONCURRENCY = 4;
 
 const parser = new Parser({
   timeout: 20000,
-  headers: { 'User-Agent': 'Mozilla/5.0 (compatible; GoanFeedBot/1.0; +https://github.com/sourabhzone/Goan-Feed)' }
+  headers: { 'User-Agent': 'Mozilla/5.0 (compatible; GoanFeed/2.0; +https://github.com/sourabhzone/Goan-Feed)' },
+  customFields: { item: [['source', 'source']] }
 });
 
-const clean = (t) => (t || '').replace(/<\/?[^>]+(>|$)/g, '').trim().substring(0, 500);
-const OUT = path.join(__dirname, '..', 'news.json');
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+function clean(text, max = 400) {
+  return String(text || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
 
-(async () => {
-  const results = await Promise.all(Object.entries(RSS_FEEDS).map(async ([sourceName, url]) => {
-    try {
-      const feed = await parser.parseURL(url);
-      const items = (feed.items || []).map(item => ({
-        title: clean(item.title),
-        summary: clean(item.contentSnippet || item.description),
-        url: item.link || '',
-        sourceName,
-        publishedDate: item.isoDate || item.pubDate || new Date().toISOString()
-      }));
-      console.log(`${sourceName}: ${items.length} items`);
-      return items;
-    } catch (e) {
-      console.error(`${sourceName}: FAILED - ${e.message || e}`);
-      return null;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const TOWN_PATTERNS = TOWNS.map((t) => ({
+  name: t.name,
+  re: new RegExp(`\\b(${[t.name, ...t.aliases].map(escapeRe).join('|')})\\b`, 'i')
+}));
+const tagTowns = (text) => TOWN_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
+
+const keyOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 90);
+const toISO = (d) => {
+  const t = new Date(d);
+  return isNaN(t) ? new Date().toISOString() : t.toISOString();
+};
+
+async function pool(tasks, n) {
+  const results = new Array(tasks.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < tasks.length) {
+      const idx = i++;
+      results[idx] = await tasks[idx]();
     }
   }));
+  return results;
+}
 
-  const ok = results.filter(Boolean);
-  if (ok.length === 0) {
-    // Keep the previous news.json rather than wiping the site.
-    console.error('All feeds failed; leaving existing news.json unchanged.');
-    process.exit(fs.existsSync(OUT) ? 0 : 1);
+async function fetchOutlet(source, url) {
+  const feed = await parser.parseURL(url);
+  return (feed.items || []).map((item) => {
+    const title = clean(item.title, 300);
+    const summary = clean(item.contentSnippet || item.description);
+    return {
+      title,
+      summary,
+      url: item.link || '',
+      source,
+      published: toISO(item.isoDate || item.pubDate),
+      towns: tagTowns(`${title} ${summary}`)
+    };
+  });
+}
+
+async function fetchTown(town) {
+  const q = `"${town.name}" Goa when:7d`;
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+  const feed = await parser.parseURL(url);
+  return (feed.items || []).slice(0, PER_TOWN).map((item) => {
+    let title = clean(item.title, 300);
+    let source = typeof item.source === 'string' ? item.source : item.source?._ || '';
+    // Google News titles end with " - Source Name"
+    const dash = title.lastIndexOf(' - ');
+    if (dash > 0) {
+      if (!source) source = title.slice(dash + 3);
+      title = title.slice(0, dash);
+    }
+    const towns = new Set(tagTowns(title));
+    towns.add(town.name);
+    return {
+      title,
+      summary: '',
+      url: item.link || '',
+      source: clean(source, 80) || 'Google News',
+      published: toISO(item.isoDate || item.pubDate),
+      towns: [...towns]
+    };
+  });
+}
+
+(async () => {
+  const report = {};
+  const tasks = [
+    ...Object.entries(OUTLET_FEEDS).map(([name, url]) => async () => {
+      try { const r = await fetchOutlet(name, url); report[name] = r.length; return r; }
+      catch (e) { report[name] = `failed: ${e.message || e}`; return []; }
+    }),
+    ...TOWNS.map((town) => async () => {
+      try { const r = await fetchTown(town); report[`Google News: ${town.name}`] = r.length; return r; }
+      catch (e) { report[`Google News: ${town.name}`] = `failed: ${e.message || e}`; return []; }
+    })
+  ];
+  const fresh = (await pool(tasks, CONCURRENCY)).flat();
+  console.table(report);
+
+  // Merge with the previous file so quieter towns keep their recent stories.
+  let previous = [];
+  try { previous = JSON.parse(fs.readFileSync(OUT, 'utf8')).items || []; } catch { /* first run */ }
+
+  if (fresh.length === 0 && previous.length > 0) {
+    console.error('Every source failed; keeping the existing news.json.');
+    return;
   }
 
-  const all = ok.flat().sort((a, b) => (new Date(b.publishedDate) - new Date(a.publishedDate)) || 0);
-  fs.writeFileSync(OUT, JSON.stringify(all, null, 1) + '\n');
-  console.log(`Wrote ${all.length} items to news.json`);
-})();
+  const cutoff = Date.now() - MAX_AGE_DAYS * 864e5;
+  const byKey = new Map();
+  for (const item of [...fresh, ...previous]) {
+    if (!item.title || !item.url) continue;
+    if (new Date(item.published).getTime() < cutoff) continue;
+    const key = keyOf(item.title);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { ...item, towns: [...new Set(item.towns)] });
+    } else {
+      existing.towns = [...new Set([...existing.towns, ...item.towns])];
+      if (!existing.summary && item.summary) existing.summary = item.summary;
+    }
+  }
+
+  const items = [...byKey.values()]
+    .sort((a, b) => new Date(b.published) - new Date(a.published))
+    .slice(0, MAX_ITEMS);
+
+  fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), items }) + '\n');
+  console.log(`Wrote ${items.length} stories (${fresh.length} fetched this run).`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

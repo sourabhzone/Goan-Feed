@@ -6,7 +6,7 @@ on:
   workflow_dispatch:          # "Run workflow" button in the Actions tab
   push:
     branches: [main]
-    paths: ['scripts/fetch-news.js', '.github/workflows/update-news.yml']
+    paths: ['scripts/fetch-news.js', 'towns.json', '.github/workflows/update-news.yml']
 
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install --no-audit --no-fund rss-parser
+      - run: npm install --no-audit --no-fund
       - run: node scripts/fetch-news.js
       - name: Commit news.json if changed
         run: |
