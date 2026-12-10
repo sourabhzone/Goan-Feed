@@ -1,0 +1,16 @@
+{
+  "name": "goan-feed",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Location-aware Goa news web app",
+  "scripts": {
+    "fetch-news": "node scripts/fetch-news.js",
+    "start": "node scripts/dev-server.js"
+  },
+  "dependencies": {
+    "rss-parser": "^3.13.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
