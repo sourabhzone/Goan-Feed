@@ -21,6 +21,7 @@ const state = {
   sourceFilter: '',
   refreshInterval: 5, // in minutes
   autoRefresh: true,
+  serverAvailable: false, // AI features need server.js (it holds the Gemini key)
   chatHistory: [{ role: "model", parts: [{ text: "Hello! I'm your Gemini-powered AI Travel Assistant for Goa. Ask me anything about local news, weather, or places to visit!" }] }]
 };
 
@@ -249,14 +250,33 @@ function extractLocation(text) {
 
 // --- NEWS FETCHING, FILTERING, AND RENDERING ---
 
+// GitHub Pages (or any static host) has no server, so news comes from news.json,
+// which a scheduled GitHub Action refreshes. With server.js, use the live API.
+const IS_STATIC_HOST = location.hostname.endsWith('github.io');
+
+async function loadNewsItems() {
+  if (!IS_STATIC_HOST) {
+    try {
+      const res = await fetch(`${API_BASE}/api/news`);
+      if (res.ok) {
+        state.serverAvailable = true;
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn('Live API unavailable, falling back to news.json', e);
+    }
+  }
+  state.serverAvailable = false;
+  const res = await fetch(`./news.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`news.json error ${res.status}`);
+  return res.json();
+}
+
 async function fetchNews() {
   try {
     // Same origin when served by server.js; fall back to localhost:3000
     // when index.html is opened directly from disk.
-    const apiUrl = `${API_BASE}/api/news`;
-    const res = await fetch(apiUrl);
-    if (!res.ok) throw new Error(`API error ${res.status}`);
-    const items = await res.json();
+    const items = await loadNewsItems();
 
     const allItems = (items || []).map(item => {
       const summaryText = cleanHtml(item.summary || 'No summary available');
@@ -302,7 +322,8 @@ async function refreshNews() {
   
   try {
     state.allNews = await fetchNews();
-    applyFilters(); 
+    applyFilters();
+    document.getElementById('chatIcon')?.classList.toggle('hidden', !state.serverAvailable);
     console.log('News refreshed successfully.', state.allNews.length, 'items loaded.');
   } catch (error) {
     console.error('Failed to refresh news:', error);
@@ -367,7 +388,7 @@ function displayNews(newsItems) {
         summarizeArticle(item.title, item.summary);
     });
 
-    article.appendChild(summarizeBtn);
+    if (state.serverAvailable) article.appendChild(summarizeBtn);
     timelineContainer.appendChild(article);
   });
 }
