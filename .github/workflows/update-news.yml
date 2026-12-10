@@ -37,5 +37,9 @@ jobs:
           else
             git commit -m "Update news.json"
             git pull --rebase --autostash origin main
-            git push
+            git push origin HEAD:main
           fi
+      # GitHub Pages currently publishes from this branch, so keep it identical to main.
+      # If you switch Pages to publish from main (Settings -> Pages), delete this step.
+      - name: Sync GitHub Pages branch
+        run: git push origin HEAD:refs/heads/fix/feed-not-loading || echo "::warning::Could not update the Pages branch"
